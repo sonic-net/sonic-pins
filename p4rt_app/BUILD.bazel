@@ -156,7 +156,10 @@ runtime_packages(
 py_test(
     name = "packaged_debug_test",
     srcs = ["packaged_debug_test.py"],
-    data = ["packaged_debug.bzl", "runtime_package_test.py"],
+    data = [
+        "packaged_debug.bzl",
+        "runtime_package_test.py",
+    ],
 )
 
 py_test(
