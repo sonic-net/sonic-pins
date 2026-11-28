@@ -17,6 +17,8 @@ jobs:
   p4rt-runtime:
     name: Production runtime and original tests (amd64)
     runs-on: ubuntu-24.04
+    env:
+      BAZEL_VALIDATION_ARGS: --lockfile_mode=update --copt=-gsplit-dwarf
     container:
       image: debian:trixie-20260918@sha256:9cc080028c43b27d2074d63a5f9caf7166d731494965616c1a6d2827a004585c
       # Allow Bazel to create nested namespaces and mount its read-only root.
@@ -84,52 +86,66 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          deb_deps="$(bazel cquery --lockfile_mode=update 'kind("pkg_deb", deps(//p4rt_app:p4rt_runtime + //p4rt_app:p4rt_runtime.debug_symbols + //p4rt_app:runtime_packages.json + //:runtime_packages.json))')"
+          read -r -a bazel_args <<< "$BAZEL_VALIDATION_ARGS"
+          closure='deps(//p4rt_app:p4rt_runtime + //p4rt_app:p4rt_runtime.debug_symbols + //p4rt_app:runtime_packages.json + //:runtime_packages.json + //p4rt_app:packaged_debug_test + //p4rt_app:runtime_package_test)'
+          deb_deps="$(bazel cquery "${bazel_args[@]}" "kind(\"pkg_deb\", $closure)")"
           test -z "$deb_deps"
+          mkdir -p artifacts/p4rt
+          bazel aquery "${bazel_args[@]}" --output=jsonproto "$closure" \
+            > artifacts/p4rt/actions.json
 
       - name: Build and validate P4RT runtime artifacts
         shell: bash
         run: |
           set -euo pipefail
-          bazel build --lockfile_mode=update \
+          # Exercise sonic-buildimage's CLI flag; installed DWARF stays complete.
+          read -r -a bazel_args <<< "$BAZEL_VALIDATION_ARGS"
+          bazel build "${bazel_args[@]}" \
             //p4rt_app:p4rt_runtime \
             //p4rt_app:p4rt_runtime.debug_symbols \
             //p4rt_app:runtime_packages.json \
             //:runtime_packages.json
-          bazel test --lockfile_mode=update //p4rt_app:runtime_package_test
+          bazel test "${bazel_args[@]}" \
+            //p4rt_app:packaged_debug_test //p4rt_app:runtime_package_test
 
       - name: Stage runtime outputs and receipts
         if: always()
         shell: bash
         run: |
           set -euo pipefail
+          read -r -a bazel_args <<< "$BAZEL_VALIDATION_ARGS"
           mkdir -p artifacts/p4rt
           if [ -f MODULE.bazel.lock ]; then
             cp MODULE.bazel.lock artifacts/p4rt/MODULE.bazel.lock
           fi
-          rt_tar="$(bazel cquery --lockfile_mode=update --output=files //p4rt_app:p4rt_runtime)"
-          dbg_tar="$(bazel cquery --lockfile_mode=update --output=files //p4rt_app:p4rt_runtime.debug_symbols)"
-          meta_json="$(bazel cquery --lockfile_mode=update --output=files //p4rt_app:runtime_packages.json)"
-          test -f "$rt_tar" && cp -L "$rt_tar" artifacts/p4rt/p4rt_runtime.tar
-          test -f "$dbg_tar" && cp -L "$dbg_tar" artifacts/p4rt/p4rt_runtime.debug_symbols.tar
-          test -f "$meta_json" && cp -L "$meta_json" artifacts/p4rt/runtime_packages.json
-          if [ -f bazel-testlogs/p4rt_app/runtime_package_test/test.outputs/installed-packages.json ]; then
-            cp -L bazel-testlogs/p4rt_app/runtime_package_test/test.outputs/installed-packages.json artifacts/p4rt/
-          fi
+          rt_tar="$(bazel cquery "${bazel_args[@]}" --output=files //p4rt_app:p4rt_runtime)"
+          dbg_tar="$(bazel cquery "${bazel_args[@]}" --output=files //p4rt_app:p4rt_runtime.debug_symbols)"
+          meta_json="$(bazel cquery "${bazel_args[@]}" --output=files //p4rt_app:runtime_packages.json)"
+          test -f "$rt_tar"
+          cp -L "$rt_tar" artifacts/p4rt/p4rt_runtime.tar
+          test -f "$dbg_tar"
+          cp -L "$dbg_tar" artifacts/p4rt/p4rt_runtime.debug_symbols.tar
+          test -f "$meta_json"
+          cp -L "$meta_json" artifacts/p4rt/runtime_packages.json
+          installed_receipt=bazel-testlogs/p4rt_app/runtime_package_test/test.outputs/installed-packages.json
+          test -f "$installed_receipt"
+          cp -L "$installed_receipt" artifacts/p4rt/
           python3 -B - <<'PY'
-          import hashlib, json, pathlib, subprocess
+          import hashlib, json, os, pathlib, shlex, subprocess
           out = pathlib.Path("artifacts/p4rt")
           files = {}
           for name in ("p4rt_runtime.tar", "p4rt_runtime.debug_symbols.tar", "runtime_packages.json"):
               p = out / name
-              if p.is_file():
-                  files[name] = {
-                      "bytes": p.stat().st_size,
-                      "sha256": hashlib.file_digest(p.open("rb"), "sha256").hexdigest(),
-                  }
+              if not p.is_file():
+                  raise SystemExit("missing tested artifact: " + name)
+              files[name] = {
+                  "bytes": p.stat().st_size,
+                  "sha256": hashlib.file_digest(p.open("rb"), "sha256").hexdigest(),
+              }
           receipt = {
               "schema": 1,
               "bazel": pathlib.Path(".bazelversion").read_text().strip(),
+              "bazel_args": shlex.split(os.environ["BAZEL_VALIDATION_ARGS"]),
               "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
               "files": files,
           }
