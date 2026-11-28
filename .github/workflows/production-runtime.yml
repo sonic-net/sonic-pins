@@ -87,7 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           read -r -a bazel_args <<< "$BAZEL_VALIDATION_ARGS"
-          closure='deps(//p4rt_app:p4rt_runtime + //p4rt_app:p4rt_runtime.debug_symbols + //p4rt_app:runtime_packages.json + //:runtime_packages.json + //p4rt_app:packaged_debug_test + //p4rt_app:runtime_package_test)'
+          closure='deps(//p4rt_app:p4rt_runtime + //p4rt_app:p4rt_runtime.debug_symbols + //p4rt_app:runtime_packages.json + //:runtime_packages.json + //p4rt_app:packaged_debug_test + //p4rt_app:collect_installed_receipt_test + //p4rt_app:runtime_package_test)'
           deb_deps="$(bazel cquery "${bazel_args[@]}" "kind(\"pkg_deb\", $closure)")"
           test -z "$deb_deps"
           mkdir -p artifacts/p4rt
@@ -106,7 +106,8 @@ jobs:
             //p4rt_app:runtime_packages.json \
             //:runtime_packages.json
           bazel test "${bazel_args[@]}" \
-            //p4rt_app:packaged_debug_test //p4rt_app:runtime_package_test
+            //p4rt_app:packaged_debug_test //p4rt_app:collect_installed_receipt_test \
+            //p4rt_app:runtime_package_test
 
       - name: Stage runtime outputs and receipts
         if: always()
@@ -127,9 +128,10 @@ jobs:
           cp -L "$dbg_tar" artifacts/p4rt/p4rt_runtime.debug_symbols.tar
           test -f "$meta_json"
           cp -L "$meta_json" artifacts/p4rt/runtime_packages.json
-          installed_receipt=bazel-testlogs/p4rt_app/runtime_package_test/test.outputs/installed-packages.json
-          test -f "$installed_receipt"
-          cp -L "$installed_receipt" artifacts/p4rt/
+          testlogs="$(bazel info "${bazel_args[@]}" bazel-testlogs)"
+          python3 -B p4rt_app/collect_installed_receipt.py \
+            --test-directory "$testlogs/p4rt_app/runtime_package_test" \
+            --output artifacts/p4rt/installed-packages.json
           python3 -B - <<'PY'
           import hashlib, json, os, pathlib, shlex, subprocess
           out = pathlib.Path("artifacts/p4rt")

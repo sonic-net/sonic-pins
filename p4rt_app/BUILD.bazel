@@ -154,6 +154,15 @@ runtime_packages(
 )
 
 py_test(
+    name = "collect_installed_receipt_test",
+    srcs = [
+        "collect_installed_receipt.py",
+        "collect_installed_receipt_test.py",
+    ],
+    main = "collect_installed_receipt_test.py",
+)
+
+py_test(
     name = "packaged_debug_test",
     srcs = ["packaged_debug_test.py"],
     data = [
