@@ -159,6 +159,7 @@ py_test(
         "collect_installed_receipt.py",
         "collect_installed_receipt_test.py",
     ],
+    imports = ["."],
     main = "collect_installed_receipt_test.py",
 )
 

@@ -113,7 +113,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           read -r -a bazel_args <<< "$BAZEL_VALIDATION_ARGS"
           mkdir -p artifacts/p4rt
           if [ -f MODULE.bazel.lock ]; then
@@ -122,13 +122,21 @@ jobs:
           rt_tar="$(bazel cquery "${bazel_args[@]}" --output=files //p4rt_app:p4rt_runtime)"
           dbg_tar="$(bazel cquery "${bazel_args[@]}" --output=files //p4rt_app:p4rt_runtime.debug_symbols)"
           meta_json="$(bazel cquery "${bazel_args[@]}" --output=files //p4rt_app:runtime_packages.json)"
-          test -f "$rt_tar"
+          require_file() {
+            if [ ! -f "$1" ]; then
+              printf 'ERROR: missing configured %s: %s\n' "$2" "$1" >&2
+              exit 1
+            fi
+          }
+          require_file "$rt_tar" runtime
           cp -L "$rt_tar" artifacts/p4rt/p4rt_runtime.tar
-          test -f "$dbg_tar"
+          require_file "$dbg_tar" debug
           cp -L "$dbg_tar" artifacts/p4rt/p4rt_runtime.debug_symbols.tar
-          test -f "$meta_json"
+          require_file "$meta_json" metadata
           cp -L "$meta_json" artifacts/p4rt/runtime_packages.json
+          printf 'Configured artifact staging complete; locating test outputs\n'
           testlogs="$(bazel info "${bazel_args[@]}" bazel-testlogs)"
+          printf 'Configured runtime test directory: %s\n' "$testlogs/p4rt_app/runtime_package_test"
           python3 -B p4rt_app/collect_installed_receipt.py \
             --test-directory "$testlogs/p4rt_app/runtime_package_test" \
             --output artifacts/p4rt/installed-packages.json
