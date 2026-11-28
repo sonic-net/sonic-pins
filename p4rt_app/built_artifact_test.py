@@ -1,7 +1,7 @@
 from pathlib import Path
 import tempfile
 import unittest
-from built_artifact import built_file
+from built_artifact import built_file, test_directory
 
 
 class BuiltArtifactTest(unittest.TestCase):
@@ -17,6 +17,78 @@ class BuiltArtifactTest(unittest.TestCase):
              "completed": {"success": True, "outputGroup":
                            [{"name": "default", "fileSets": [{"id": "1"}]}]}},
         ]
+
+    def output_events(self):
+        directory = Path(self.temp.name) / "test-target" / "test.outputs"
+        directory.mkdir(parents=True)
+        archive = directory / "outputs.zip"
+        archive.write_bytes(b"fixture")
+        events = [{"id": {"testResult": {"label": "//p4rt_app:runtime_package_test"}},
+                   "testResult": {"status": "PASSED", "cachedLocally": True,
+                                  "testActionOutput": [{"name": "test.outputs__outputs.zip",
+                                                        "uri": archive.as_uri()}]}}]
+        return events, directory.parent
+
+    def test_cached_test_output_event(self):
+        events, expected = self.output_events()
+        self.assertEqual(test_directory(events, "//p4rt_app:runtime_package_test"), expected)
+
+    def test_executed_test_output_event(self):
+        events, expected = self.output_events()
+        events[0]["testResult"]["cachedLocally"] = False
+        self.assertEqual(test_directory(events, "//p4rt_app:runtime_package_test"), expected)
+
+    def test_wrong_logical_key(self):
+        events, _ = self.output_events()
+        events[0]["testResult"]["testActionOutput"][0]["name"] = "test.outputs/outputs.zip"
+        with self.assertRaises(ValueError):
+            test_directory(events, "//p4rt_app:runtime_package_test")
+
+    def test_wrong_uri_basename(self):
+        events, expected = self.output_events()
+        wrong = expected / "test.outputs/wrong.zip"
+        wrong.write_bytes(b"fixture")
+        events[0]["testResult"]["testActionOutput"][0]["uri"] = wrong.as_uri()
+        with self.assertRaises(ValueError):
+            test_directory(events, "//p4rt_app:runtime_package_test")
+
+    def test_wrong_uri_parent(self):
+        events, expected = self.output_events()
+        wrong = expected / "outputs.zip"
+        wrong.write_bytes(b"fixture")
+        events[0]["testResult"]["testActionOutput"][0]["uri"] = wrong.as_uri()
+        with self.assertRaises(ValueError):
+            test_directory(events, "//p4rt_app:runtime_package_test")
+
+    def test_nonlocal_test_output(self):
+        events, _ = self.output_events()
+        events[0]["testResult"]["testActionOutput"][0]["uri"] = "https://example.invalid/outputs.zip"
+        with self.assertRaises(ValueError):
+            test_directory(events, "//p4rt_app:runtime_package_test")
+
+    def test_ambiguous_test_outputs(self):
+        events, _ = self.output_events()
+        outputs = events[0]["testResult"]["testActionOutput"]
+        outputs.append(outputs[0])
+        with self.assertRaises(ValueError):
+            test_directory(events, "//p4rt_app:runtime_package_test")
+
+    def test_missing_test_output(self):
+        events, expected = self.output_events()
+        (expected / "test.outputs/outputs.zip").unlink()
+        with self.assertRaises(ValueError):
+            test_directory(events, "//p4rt_app:runtime_package_test")
+
+    def test_multiple_test_results(self):
+        events, _ = self.output_events()
+        with self.assertRaises(ValueError):
+            test_directory(events + events, "//p4rt_app:runtime_package_test")
+
+    def test_failed_test_result(self):
+        events, _ = self.output_events()
+        events[0]["testResult"]["status"] = "FAILED"
+        with self.assertRaises(ValueError):
+            test_directory(events, "//p4rt_app:runtime_package_test")
 
     def test_actual_configured_file(self):
         self.assertEqual(built_file(self.events, "//p4rt_app:runtime_packages.json"), self.path)

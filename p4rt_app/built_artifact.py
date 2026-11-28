@@ -40,13 +40,33 @@ def built_file(events, label):
     return path
 
 
+def test_directory(events, label):
+    results = [event["testResult"] for event in events
+               if event.get("id", {}).get("testResult", {}).get("label") == label]
+    if len(results) != 1 or results[0].get("status") != "PASSED":
+        raise ValueError("no unique passed test result: " + label)
+    outputs = [item for item in results[0].get("testActionOutput", [])
+               if item.get("name") == "test.outputs__outputs.zip"]
+    if len(outputs) != 1:
+        raise ValueError("no unique undeclared-output ZIP in test event")
+    uri = urlparse(outputs[0].get("uri", ""))
+    if uri.scheme != "file" or uri.netloc:
+        raise ValueError("test output is not a local file")
+    archive = Path(unquote(uri.path))
+    if (not archive.is_absolute() or not archive.is_file()
+            or archive.name != "outputs.zip" or archive.parent.name != "test.outputs"):
+        raise ValueError("declared test output ZIP is missing or unexpected")
+    return archive.parent.parent
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bep", required=True, type=Path)
     parser.add_argument("--label", required=True)
+    parser.add_argument("--test-output", action="store_true")
     args = parser.parse_args()
     events = [json.loads(line) for line in args.bep.read_text().splitlines()]
-    print(built_file(events, args.label))
+    print(test_directory(events, args.label) if args.test_output else built_file(events, args.label))
 
 
 if __name__ == "__main__":

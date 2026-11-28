@@ -114,7 +114,7 @@ jobs:
           cp -L "$rt_tar" artifacts/p4rt/p4rt_runtime.tar
           cp -L "$dbg_tar" artifacts/p4rt/p4rt_runtime.debug_symbols.tar
           cp -L "$meta_json" artifacts/p4rt/runtime_packages.json
-          bazel test "${bazel_args[@]}" \
+          bazel test "${bazel_args[@]}" --build_event_json_file=artifacts/p4rt/test.bep.json \
             //p4rt_app:packaged_debug_test //p4rt_app:collect_installed_receipt_test //p4rt_app:built_artifact_test \
             //p4rt_app:runtime_package_test
 
@@ -141,10 +141,10 @@ jobs:
           require_file "$dbg_tar" debug
           require_file "$meta_json" metadata
           printf 'Configured artifact staging complete; locating test outputs\n'
-          testlogs="$(bazel info "${bazel_args[@]}" bazel-testlogs)"
-          printf 'Configured runtime test directory: %s\n' "$testlogs/p4rt_app/runtime_package_test"
+          test_directory="$(python3 -B p4rt_app/built_artifact.py --bep artifacts/p4rt/test.bep.json --test-output --label //p4rt_app:runtime_package_test)"
+          printf 'Test-event runtime output directory: %s\n' "$test_directory"
           python3 -B p4rt_app/collect_installed_receipt.py \
-            --test-directory "$testlogs/p4rt_app/runtime_package_test" \
+            --test-directory "$test_directory" \
             --runtime "$rt_tar" --debug "$dbg_tar" --metadata "$meta_json" \
             --output artifacts/p4rt/installed-packages.json
           python3 -B - <<'PY'
