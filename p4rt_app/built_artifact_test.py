@@ -21,6 +21,16 @@ class BuiltArtifactTest(unittest.TestCase):
     def test_actual_configured_file(self):
         self.assertEqual(built_file(self.events, "//p4rt_app:runtime_packages.json"), self.path)
 
+    def test_snapshot_survives_output_removal(self):
+        import shutil
+        selected = built_file(self.events, "//p4rt_app:runtime_packages.json")
+        snapshot = Path(self.temp.name) / "staged-metadata.json"
+        shutil.copyfile(selected, snapshot)
+        selected.unlink()
+        self.assertEqual(snapshot.read_text(), "{}")
+        with self.assertRaises(ValueError):
+            built_file(self.events, "//p4rt_app:runtime_packages.json")
+
     def test_missing_target(self):
         with self.assertRaises(ValueError):
             built_file(self.events, "//different:configuration")

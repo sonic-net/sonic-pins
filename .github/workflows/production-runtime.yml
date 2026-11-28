@@ -106,6 +106,14 @@ jobs:
             //p4rt_app:p4rt_runtime.debug_symbols \
             //p4rt_app:runtime_packages.json \
             //:runtime_packages.json
+          # Preserve exact build outputs before the next Bazel invocation can
+          # rematerialize/replace output-tree paths for its configured graph.
+          rt_tar="$(python3 -B p4rt_app/built_artifact.py --bep artifacts/p4rt/build.bep.json --label //p4rt_app:p4rt_runtime)"
+          dbg_tar="$(python3 -B p4rt_app/built_artifact.py --bep artifacts/p4rt/build.bep.json --label //p4rt_app:p4rt_runtime.debug_symbols)"
+          meta_json="$(python3 -B p4rt_app/built_artifact.py --bep artifacts/p4rt/build.bep.json --label //p4rt_app:runtime_packages.json)"
+          cp -L "$rt_tar" artifacts/p4rt/p4rt_runtime.tar
+          cp -L "$dbg_tar" artifacts/p4rt/p4rt_runtime.debug_symbols.tar
+          cp -L "$meta_json" artifacts/p4rt/runtime_packages.json
           bazel test "${bazel_args[@]}" \
             //p4rt_app:packaged_debug_test //p4rt_app:collect_installed_receipt_test //p4rt_app:built_artifact_test \
             //p4rt_app:runtime_package_test
@@ -120,9 +128,9 @@ jobs:
           if [ -f MODULE.bazel.lock ]; then
             cp MODULE.bazel.lock artifacts/p4rt/MODULE.bazel.lock
           fi
-          rt_tar="$(python3 -B p4rt_app/built_artifact.py --bep artifacts/p4rt/build.bep.json --label //p4rt_app:p4rt_runtime)"
-          dbg_tar="$(python3 -B p4rt_app/built_artifact.py --bep artifacts/p4rt/build.bep.json --label //p4rt_app:p4rt_runtime.debug_symbols)"
-          meta_json="$(python3 -B p4rt_app/built_artifact.py --bep artifacts/p4rt/build.bep.json --label //p4rt_app:runtime_packages.json)"
+          rt_tar=artifacts/p4rt/p4rt_runtime.tar
+          dbg_tar=artifacts/p4rt/p4rt_runtime.debug_symbols.tar
+          meta_json=artifacts/p4rt/runtime_packages.json
           require_file() {
             if [ ! -f "$1" ]; then
               printf 'ERROR: missing configured %s: %s\n' "$2" "$1" >&2
@@ -130,11 +138,8 @@ jobs:
             fi
           }
           require_file "$rt_tar" runtime
-          cp -L "$rt_tar" artifacts/p4rt/p4rt_runtime.tar
           require_file "$dbg_tar" debug
-          cp -L "$dbg_tar" artifacts/p4rt/p4rt_runtime.debug_symbols.tar
           require_file "$meta_json" metadata
-          cp -L "$meta_json" artifacts/p4rt/runtime_packages.json
           printf 'Configured artifact staging complete; locating test outputs\n'
           testlogs="$(bazel info "${bazel_args[@]}" bazel-testlogs)"
           printf 'Configured runtime test directory: %s\n' "$testlogs/p4rt_app/runtime_package_test"
