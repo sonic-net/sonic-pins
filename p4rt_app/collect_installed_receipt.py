@@ -1,6 +1,8 @@
 """Read Bazel's unpacked or cached ZIP undeclared receipt without extraction."""
 import argparse
+import hashlib
 import json
+import tarfile
 from pathlib import Path, PurePosixPath
 import zipfile
 
@@ -51,12 +53,52 @@ def collect(test_directory):
     return candidates[0]
 
 
+def verify_payload(data, runtime, debug, metadata):
+    report = json.loads(data)
+    with Path(runtime).open("rb") as stream:
+        payload_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+    meta = json.loads(Path(metadata).read_text())
+    if meta.get("packages", {}).get("sonic-p4rt", {}).get("payload_sha256") != payload_hash:
+        raise ValueError("staged metadata does not bind staged runtime TAR")
+    for archive, kind in [(runtime, "runtime"), (debug, "debug")]:
+        hashes = {}
+        with tarfile.open(archive) as source:
+            for member in source:
+                if not member.isfile():
+                    continue
+                name = member.name.removeprefix("./")
+                if kind == "runtime":
+                    key = name.removeprefix("usr/local/bin/")
+                    if name != "usr/local/bin/" + key or key not in PROGRAMS:
+                        raise ValueError("unexpected staged runtime payload")
+                else:
+                    matches = [key for key, result in report["programs"].items()
+                               if name == "usr/lib/debug/.build-id/" + result["build_id"][:2]
+                               + "/" + result["build_id"][2:] + ".debug"]
+                    if len(matches) != 1:
+                        raise ValueError("staged debug build ID differs from tested receipt")
+                    key = matches[0]
+                if key in hashes:
+                    raise ValueError("duplicate staged payload")
+                with source.extractfile(member) as stream:
+                    hashes[key] = hashlib.file_digest(stream, "sha256").hexdigest()
+        if set(hashes) != PROGRAMS:
+            raise ValueError("incomplete staged payload")
+        if any(hashes[key] != result[kind + "_sha256"]
+               for key, result in report["programs"].items()):
+            raise ValueError("staged " + kind + " bytes differ from tested receipt")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--test-directory", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--runtime", required=True, type=Path)
+    parser.add_argument("--debug", required=True, type=Path)
+    parser.add_argument("--metadata", required=True, type=Path)
     args = parser.parse_args()
     data = collect(args.test_directory)
+    verify_payload(data, args.runtime, args.debug, args.metadata)
     # Exclusive output avoids silently replacing an earlier receipt.
     with args.output.open("xb") as output:
         output.write(data)
