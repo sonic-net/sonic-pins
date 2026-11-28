@@ -87,7 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           read -r -a bazel_args <<< "$BAZEL_VALIDATION_ARGS"
-          closure='deps(//p4rt_app:p4rt_runtime + //p4rt_app:p4rt_runtime.debug_symbols + //p4rt_app:runtime_packages.json + //:runtime_packages.json + //p4rt_app:packaged_debug_test + //p4rt_app:collect_installed_receipt_test + //p4rt_app:runtime_package_test)'
+          closure='deps(//p4rt_app:p4rt_runtime + //p4rt_app:p4rt_runtime.debug_symbols + //p4rt_app:runtime_packages.json + //:runtime_packages.json + //p4rt_app:packaged_debug_test + //p4rt_app:collect_installed_receipt_test + //p4rt_app:built_artifact_test + //p4rt_app:runtime_package_test)'
           deb_deps="$(bazel cquery "${bazel_args[@]}" "kind(\"pkg_deb\", $closure)")"
           test -z "$deb_deps"
           mkdir -p artifacts/p4rt
@@ -100,13 +100,14 @@ jobs:
           set -euo pipefail
           # Exercise sonic-buildimage's CLI flag; installed DWARF stays complete.
           read -r -a bazel_args <<< "$BAZEL_VALIDATION_ARGS"
-          bazel build "${bazel_args[@]}" \
+          mkdir -p artifacts/p4rt
+          bazel build "${bazel_args[@]}" --build_event_json_file=artifacts/p4rt/build.bep.json \
             //p4rt_app:p4rt_runtime \
             //p4rt_app:p4rt_runtime.debug_symbols \
             //p4rt_app:runtime_packages.json \
             //:runtime_packages.json
           bazel test "${bazel_args[@]}" \
-            //p4rt_app:packaged_debug_test //p4rt_app:collect_installed_receipt_test \
+            //p4rt_app:packaged_debug_test //p4rt_app:collect_installed_receipt_test //p4rt_app:built_artifact_test \
             //p4rt_app:runtime_package_test
 
       - name: Stage runtime outputs and receipts
@@ -119,9 +120,9 @@ jobs:
           if [ -f MODULE.bazel.lock ]; then
             cp MODULE.bazel.lock artifacts/p4rt/MODULE.bazel.lock
           fi
-          rt_tar="$(bazel cquery "${bazel_args[@]}" --output=files //p4rt_app:p4rt_runtime)"
-          dbg_tar="$(bazel cquery "${bazel_args[@]}" --output=files //p4rt_app:p4rt_runtime.debug_symbols)"
-          meta_json="$(bazel cquery "${bazel_args[@]}" --output=files //p4rt_app:runtime_packages.json)"
+          rt_tar="$(python3 -B p4rt_app/built_artifact.py --bep artifacts/p4rt/build.bep.json --label //p4rt_app:p4rt_runtime)"
+          dbg_tar="$(python3 -B p4rt_app/built_artifact.py --bep artifacts/p4rt/build.bep.json --label //p4rt_app:p4rt_runtime.debug_symbols)"
+          meta_json="$(python3 -B p4rt_app/built_artifact.py --bep artifacts/p4rt/build.bep.json --label //p4rt_app:runtime_packages.json)"
           require_file() {
             if [ ! -f "$1" ]; then
               printf 'ERROR: missing configured %s: %s\n' "$2" "$1" >&2

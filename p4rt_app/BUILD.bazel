@@ -154,6 +154,16 @@ runtime_packages(
 )
 
 py_test(
+    name = "built_artifact_test",
+    srcs = [
+        "built_artifact.py",
+        "built_artifact_test.py",
+    ],
+    imports = ["."],
+    main = "built_artifact_test.py",
+)
+
+py_test(
     name = "collect_installed_receipt_test",
     srcs = [
         "collect_installed_receipt.py",
