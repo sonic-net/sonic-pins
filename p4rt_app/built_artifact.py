@@ -45,17 +45,22 @@ def test_directory(events, label):
                if event.get("id", {}).get("testResult", {}).get("label") == label]
     if len(results) != 1 or results[0].get("status") != "PASSED":
         raise ValueError("no unique passed test result: " + label)
+    output_names = {
+        "test.outputs__outputs.zip": "outputs.zip",
+        "test.outputs/installed-packages.json": "installed-packages.json",
+    }
     outputs = [item for item in results[0].get("testActionOutput", [])
-               if item.get("name") == "test.outputs__outputs.zip"]
+               if item.get("name") in output_names]
     if len(outputs) != 1:
-        raise ValueError("no unique undeclared-output ZIP in test event")
+        raise ValueError("no unique declared installed receipt output in test event")
     uri = urlparse(outputs[0].get("uri", ""))
     if uri.scheme != "file" or uri.netloc:
         raise ValueError("test output is not a local file")
     archive = Path(unquote(uri.path))
     if (not archive.is_absolute() or not archive.is_file()
-            or archive.name != "outputs.zip" or archive.parent.name != "test.outputs"):
-        raise ValueError("declared test output ZIP is missing or unexpected")
+            or archive.name != output_names[outputs[0]["name"]]
+            or archive.parent.name != "test.outputs"):
+        raise ValueError("declared test receipt output is missing or unexpected")
     return archive.parent.parent
 
 

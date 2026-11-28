@@ -33,6 +33,21 @@ class BuiltArtifactTest(unittest.TestCase):
         events, expected = self.output_events()
         self.assertEqual(test_directory(events, "//p4rt_app:runtime_package_test"), expected)
 
+    def test_actual_unpacked_cached_event(self):
+        events, expected = self.output_events()
+        receipt = expected / "test.outputs/installed-packages.json"
+        receipt.write_text("{}")
+        output = events[0]["testResult"]["testActionOutput"][0]
+        output["name"] = "test.outputs/installed-packages.json"
+        output["uri"] = receipt.as_uri()
+        self.assertEqual(test_directory(events, "//p4rt_app:runtime_package_test"), expected)
+
+    def test_unpacked_name_wrong_uri(self):
+        events, _ = self.output_events()
+        events[0]["testResult"]["testActionOutput"][0]["name"] = "test.outputs/installed-packages.json"
+        with self.assertRaises(ValueError):
+            test_directory(events, "//p4rt_app:runtime_package_test")
+
     def test_executed_test_output_event(self):
         events, expected = self.output_events()
         events[0]["testResult"]["cachedLocally"] = False
