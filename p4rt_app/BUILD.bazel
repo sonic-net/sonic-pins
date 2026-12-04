@@ -1,5 +1,8 @@
-load("@rules_pkg//:pkg.bzl", "pkg_deb", "pkg_tar")
-# load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_pkg//:pkg.bzl", "pkg_deb")
+load("@rules_python//python:py_test.bzl", "py_test")
+load("@sonic_build_infra//oci:runtime_packages.bzl", "runtime_packages")
+load("@sonic_build_infra//tar:sonic_deploy_tar.bzl", "sonic_deploy_tar")
 
 # Copyright 2020 Google LLC
 #
@@ -19,13 +22,43 @@ package(
     licenses = ["notice"],
 )
 
+exports_files([
+    "debian/changelog",
+    "debian/compat",
+    "debian/control",
+])
+
 p4rt_version = "0.0.1"
 
 p4rt_maintainer = "PINS Working Group <pins-wg@opennetworking.org>"
 
+_RUNTIME_DEPENDS = [
+    "libswsscommon",
+    "libhiredis1.1.0",
+    "libnl-3-200",
+    "libnl-genl-3-200",
+]
+
+# Production P4RT daemon and installed companion tools.
+_PRODUCTION_BINARIES = [
+    ":p4rt",
+    "//p4rt_app/scripts:p4rt_program_table",
+    "//p4rt_app/scripts:p4rt_read",
+    "//p4rt_app/scripts:p4rt_route_measurement_test",
+    "//p4rt_app/scripts:p4rt_set_forwarding_pipeline",
+    "//p4rt_app/scripts:p4rt_write",
+]
+
 cc_binary(
     name = "p4rt",
     srcs = ["p4rt.cc"],
+    copts = ["-std=c++20"],
+    dynamic_deps = [
+        "@libnl3//:libnl_3_shared",
+        "@libnl3//:libnl_genl_3_shared",
+        "@libnl3//:libnl_nf_3_shared",
+        "@libnl3//:libnl_route_3_shared",
+    ],
     deps = [
         "//p4rt_app/event_monitoring:app_state_db_port_table_event",
         "//p4rt_app/event_monitoring:app_state_db_send_to_ingress_port_table_event",
@@ -51,7 +84,6 @@ cc_binary(
         "@com_github_grpc_grpc//:grpc++",
         "@com_github_grpc_grpc//:grpc++_authorization_provider",
         "@com_github_grpc_grpc//:grpc_security_base",
-        "@com_github_p4lang_p4runtime//:p4info_cc_proto",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/flags:parse",
         "@com_google_absl//absl/functional:bind_front",
@@ -66,70 +98,108 @@ cc_binary(
         "@com_google_absl//absl/time",
         "@com_google_gutil//gutil:status",
         "@com_google_gutil//gutil:syslog_sink",
-        "@sonic_swss_common//:libswsscommon",
+        "@p4runtime//proto/p4/config/v1:p4info_cc_proto",
+        "@sonic_swss_common//:libswsscommon_shared",
     ],
 )
 
-pkg_tar(
-    name = "p4rt_binaries",
-    testonly = True,  # requred for p4rt_route_measurement_test
-    srcs = [
-        ":p4rt",  # TODO explore p4rt.stripped
-        "//p4rt_app/scripts:p4rt_program_table",
-        "//p4rt_app/scripts:p4rt_read",
-        "//p4rt_app/scripts:p4rt_route_measurement_test",
-        "//p4rt_app/scripts:p4rt_set_forwarding_pipeline",
-        "//p4rt_app/scripts:p4rt_write",
+# Source-owned OCI inputs built natively with stripped ELF binaries and
+# paired .build-id debug symbols (:p4rt_runtime.debug_symbols).
+sonic_deploy_tar(
+    name = "p4rt_runtime",
+    binaries = {
+        "usr/local/bin/" + binary.split(":")[-1] + " type=file uid=0 gid=0 mode=0755 time=0": binary
+        for binary in _PRODUCTION_BINARIES
+    },
+    force_debug_build = True,
+    mtree = [
+        ". type=dir uid=0 gid=0 mode=0755 time=0",
+        "usr type=dir uid=0 gid=0 mode=0755 time=0",
+        "usr/local type=dir uid=0 gid=0 mode=0755 time=0",
+        "usr/local/bin type=dir uid=0 gid=0 mode=0755 time=0",
     ],
-    extension = "tar.bz2",
-    mode = "0755",
-    package_dir = "/usr/local/bin",
-    visibility = ["//visibility:private"],
+    target_compatible_with = [
+        "@platforms//os:linux",
+    ],
 )
 
-pkg_tar(
-    name = "p4rt_debug",
-    srcs = [
-        ":p4rt.dwp",
+runtime_packages(
+    name = "runtime_packages.json",
+    changelog = "//p4rt_app:debian/changelog",
+    control = "//p4rt_app:debian/control",
+    debian_files = {"compat": "//p4rt_app:debian/compat"},
+    dependencies = [
+        "@libnl3//:runtime_packages.json",
+        "@sonic_swss_common//:runtime_packages.json",
     ],
-    extension = "tar.bz2",
-    mode = "0755",
-    package_dir = "/usr/local/bin",
-    visibility = ["//visibility:private"],
+    module_name = "sonic-pins",
+    packages = {"sonic-p4rt": ":p4rt_runtime"},
+    required_paths = {
+        "sonic-p4rt": [
+            "usr/local/bin/" + binary.split(":")[-1]
+            for binary in _PRODUCTION_BINARIES
+        ],
+    },
 )
 
-# Here's how to generate the list of Debian packages that contain the shared
-# libraries that the p4rt binary depends on. It's probably better to manually
-# manage the "depends" list in p4rt_deb, but this can help in debugging when
-# a dependency (or transitive dependency) changes.
-#
-#   ldd bazel-out/k8-fastbuild/bin/p4rt_app/p4rt | \
-#     sed "s/^[[:space:]]*\([^ ]*\.so[^ ]*\).*$/\1/" | \
-#     xargs -n1 -I{} bash -c "dpkg -S {} 2>/dev/null || true" | \
-#     cut -d: -f1 | \
-#     sort -u
-#
+py_test(
+    name = "runtime_package_test",
+    timeout = "long",
+    srcs = ["runtime_package_test.py"],
+    args = [
+        "--runtime",
+        "$(rootpath :p4rt_runtime)",
+        "--debug",
+        "$(rootpath :p4rt_runtime.debug_symbols)",
+        "--metadata",
+        "$(rootpath :runtime_packages.json)",
+    ],
+    data = [
+        "p4rt.cc",
+        ":p4rt_runtime",
+        ":p4rt_runtime.debug_symbols",
+        ":runtime_packages.json",
+        "//p4rt_app/scripts:p4rt_program_table.cc",
+        "//p4rt_app/scripts:p4rt_read.cc",
+        "//p4rt_app/scripts:p4rt_route_measurement_test.cc",
+        "//p4rt_app/scripts:p4rt_set_forwarding_pipeline.cc",
+        "//p4rt_app/scripts:p4rt_write.cc",
+        "@libnl3//:libnl_3_shared",
+        "@libnl3//:libnl_genl_3_shared",
+        "@libnl3//:libnl_nf_3_shared",
+        "@libnl3//:libnl_route_3_shared",
+        "@sonic_swss_common//:libswsscommon_shared",
+    ],
+    python_version = "PY3",
+    target_compatible_with = [
+        "@platforms//os:linux",
+    ],
+)
+
+# Manual legacy Debian packages backed by the same stripped runtime ELF and
+# .build-id split symbol TARs used by OCI assembly.
 pkg_deb(
     name = "p4rt_deb",
-    testonly = True,  # requred for p4rt_route_measurement_test
     architecture = "amd64",
-    data = ":p4rt_binaries",
-    depends = [
-        "libswsscommon",
-        "libgmpxx4ldbl",
-    ],
+    data = ":p4rt_runtime",
+    depends = _RUNTIME_DEPENDS,
     description = "P4RT service",
     maintainer = p4rt_maintainer,
     package = "sonic-p4rt",
+    tags = ["manual"],
     version = p4rt_version,
 )
 
 pkg_deb(
     name = "p4rt_dbg_deb",
     architecture = "amd64",
-    data = ":p4rt_debug",
+    data = ":p4rt_runtime.debug_symbols",
+    depends = [
+        "sonic-p4rt (= " + p4rt_version + ")",
+    ],
     description = "P4RT service debug symbols",
     maintainer = p4rt_maintainer,
     package = "sonic-p4rt-dbgsym",
+    tags = ["manual"],
     version = p4rt_version,
 )
