@@ -1,5 +1,6 @@
 name: P4RT Production Runtime
 on:
+  workflow_call:
   pull_request:
   push:
     branches:
@@ -7,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: P4RT Production Runtime-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -17,6 +18,7 @@ jobs:
   p4rt-runtime:
     name: Production runtime and original tests (amd64)
     runs-on: ubuntu-24.04
+    timeout-minutes: ${{ github.event_name == 'merge_group' && 300 || 360 }}
     container:
       image: debian:trixie-20260918@sha256:9cc080028c43b27d2074d63a5f9caf7166d731494965616c1a6d2827a004585c
       # Allow Bazel to create nested namespaces and mount its read-only root.
