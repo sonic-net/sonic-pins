@@ -163,6 +163,12 @@ constexpr char kFreeze[] =
 constexpr char kUnfreeze[] =
     R"(/usr/tools/bin/redis-cli -n 1 "PUBLISH" "NSF_MANAGER_COMMON_NOTIFICATION_CHANNEL" "[\"unfreeze\",\"unfreeze\"]")";
 
+constexpr char kSonicFreeze[] =
+    R"(sonic-db-cli -s --authenticate ASIC_DB PUBLISH NSF_MANAGER_COMMON_NOTIFICATION_CHANNEL "[\"freeze\",\"freeze\"]")";
+
+constexpr char kSonicUnfreeze[] =
+    R"(sonic-db-cli -s --authenticate ASIC_DB PUBLISH NSF_MANAGER_COMMON_NOTIFICATION_CHANNEL "[\"unfreeze\",\"unfreeze\"]")";
+
 constexpr int kNsfTrafficTestDurationSecs = 10;
 
 // IpV4 address for filtering the sFlow packet.
@@ -1713,8 +1719,11 @@ void SflowTestFixture::SetUp() {
   ASSERT_OK(GetParam().ssh_client->RunCommand(
       testbed_->Sut().ChassisName(),
       /*command=*/
-      nos_param_.kRedisExecPrefix +
-          "redis-cli -n 14 hset \"PORT_TABLE:CPU\" \"NULL\" \"NULL\"",
+      nos_param_.kIsSonicDebianLinux
+          ? nos_param_.kSudoCmdPrefix + "sonic-db-cli -s --authenticate APPL_STATE_DB hset "
+                                        "\"PORT_TABLE:CPU\" \"NULL\" \"NULL\""
+          : nos_param_.kRedisExecPrefix +
+                "redis-cli -n 14 hset \"PORT_TABLE:CPU\" \"NULL\" \"NULL\"",
       absl::Seconds(20)));
 
   std::vector<std::pair<std::string, int>> collector_address_and_port;
@@ -2644,7 +2653,10 @@ TEST_P(SflowNsfTestFixture, VerifySflowAfterFreezeAndUnfreeze) {
                             /*pkt_count=*/pkt_count, nos_param_.kCpuQueueName));
     // Freeze the switch.
     ASSERT_OK(ssh_client_
-                  ->RunCommand(testbed_.get()->Sut().ChassisName(), kFreeze,
+                  ->RunCommand(testbed_.get()->Sut().ChassisName(),
+                               nos_param_.kIsSonicDebianLinux
+                                   ? nos_param_.kSudoCmdPrefix + kSonicFreeze
+                                   : kFreeze,
                                kCommandTimeout)
                   .status());
     absl::SleepFor(kFreezeTimeout);
@@ -2655,7 +2667,10 @@ TEST_P(SflowNsfTestFixture, VerifySflowAfterFreezeAndUnfreeze) {
                 IsOkAndHolds(Eq(0)));
     // Unfreeze the switch.
     ASSERT_OK(ssh_client_
-                  ->RunCommand(testbed_.get()->Sut().ChassisName(), kUnfreeze,
+                  ->RunCommand(testbed_.get()->Sut().ChassisName(),
+                               nos_param_.kIsSonicDebianLinux
+                                   ? nos_param_.kSudoCmdPrefix + kSonicUnfreeze
+                                   : kUnfreeze,
                                kCommandTimeout)
                   .status());
     absl::SleepFor(kFreezeTimeout);
