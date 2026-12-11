@@ -1206,53 +1206,58 @@ void CollectSflowDebugs(thinkit::SSHClient* ssh_client,
   EXPECT_OK(environment.StoreTestArtifact(
       absl::StrCat(prefix, "ipv6_neigh_show.txt"), result));
 
-  const std::string redis_dump_command =
-      nos_param.kRedisExecPrefix +
-      (nos_param.kIsSonicDebianLinux ? "redis-dump -s /var/run/redis/redis.sock"
-                                     : "redis-dump -H 127.0.0.1 -p 6379");
-
   // APPL_DB
-  ASSERT_OK_AND_ASSIGN(result,
-                       ssh_client->RunCommand(device_name,
-                                              /*command=*/
-                                              redis_dump_command + " -d 0 -y",
-                                              absl::Seconds(20)));
+  ASSERT_OK_AND_ASSIGN(
+      result,
+      ssh_client->RunCommand(device_name,
+                             /*command=*/
+                             nos_param.kRedisExecPrefix +
+                                 "redis-dump -H 127.0.0.1 -p 6379 -d 0 -y",
+                             absl::Seconds(20)));
   EXPECT_OK(environment.StoreTestArtifact(
       absl::StrCat(prefix, "sut_appl_db.txt"), result));
 
   // ASIC_DB
-  ASSERT_OK_AND_ASSIGN(result,
-                       ssh_client->RunCommand(device_name,
-                                              /*command=*/
-                                              redis_dump_command + " -d 1 -y",
-                                              absl::Seconds(20)));
+  ASSERT_OK_AND_ASSIGN(
+      result,
+      ssh_client->RunCommand(device_name,
+                             /*command=*/
+                             nos_param.kRedisExecPrefix +
+                                 "redis-dump -H 127.0.0.1 -p 6379 -d 1 -y",
+                             absl::Seconds(20)));
   EXPECT_OK(environment.StoreTestArtifact(
       absl::StrCat(prefix, "sut_asic_db.txt"), result));
 
   // CONFIG_DB
-  ASSERT_OK_AND_ASSIGN(result,
-                       ssh_client->RunCommand(device_name,
-                                              /*command=*/
-                                              redis_dump_command + " -d 4 -y",
-                                              absl::Seconds(20)));
+  ASSERT_OK_AND_ASSIGN(
+      result,
+      ssh_client->RunCommand(device_name,
+                             /*command=*/
+                             nos_param.kRedisExecPrefix +
+                                 "redis-dump -H 127.0.0.1 -p 6379 -d 4 -y",
+                             absl::Seconds(20)));
   EXPECT_OK(environment.StoreTestArtifact(
       absl::StrCat(prefix, "sut_config_db.txt"), result));
 
   // STATE_DB
-  ASSERT_OK_AND_ASSIGN(result,
-                       ssh_client->RunCommand(device_name,
-                                              /*command=*/
-                                              redis_dump_command + " -d 6 -y",
-                                              absl::Seconds(20)));
+  ASSERT_OK_AND_ASSIGN(
+      result,
+      ssh_client->RunCommand(device_name,
+                             /*command=*/
+                             nos_param.kRedisExecPrefix +
+                                 "redis-dump -H 127.0.0.1 -p 6379 -d 6 -y",
+                             absl::Seconds(20)));
   EXPECT_OK(environment.StoreTestArtifact(
       absl::StrCat(prefix, "sut_state_db.txt"), result));
 
   // APPL_STATE_DB
-  ASSERT_OK_AND_ASSIGN(result,
-                       ssh_client->RunCommand(device_name,
-                                              /*command=*/
-                                              redis_dump_command + " -d 14 -y",
-                                              absl::Seconds(20)));
+  ASSERT_OK_AND_ASSIGN(
+      result,
+      ssh_client->RunCommand(device_name,
+                             /*command=*/
+                             nos_param.kRedisExecPrefix +
+                                 "redis-dump -H 127.0.0.1 -p 6379 -d 14 -y",
+                             absl::Seconds(20)));
   EXPECT_OK(environment.StoreTestArtifact(
       absl::StrCat(prefix, "sut_appl_state_db.txt"), result));
 }
@@ -2560,8 +2565,7 @@ TEST_P(BackoffTest, VerifyBackOffWorksAfterNsf) {
       CheckStateDbPortIndexTableExists, absl::Minutes(2), *ssh_client_,
       testbed_->Sut().ChassisName(), nos_param_.kRedisCliPath,
       std::vector<std::string>{sflow_enabled_interfaces.begin(),
-                               sflow_enabled_interfaces.end()},
-      nos_param_.kIsSonicDebianLinux));
+                               sflow_enabled_interfaces.end()}));
 
   // Verify that sample rate on all interfaces remains the same after NSF.
   ASSERT_OK(IsExpectedSamplingRateFromGnmi(
@@ -3252,8 +3256,7 @@ TEST_P(SflowRebootTestFixture, ChangeCollectorConfigOnNsfReboot) {
   ASSERT_OK(pins_test::WaitForCondition(
       CheckStateDbPortIndexTableExists, absl::Minutes(2),
       *GetParam().ssh_client, testbed.Sut().ChassisName(),
-      nos_param_.kRedisCliPath, interface_names,
-      nos_param_.kIsSonicDebianLinux));
+      nos_param_.kRedisCliPath, interface_names));
   ASSERT_OK(pins_test::WaitForCondition(pins_test::PortsUp, absl::Minutes(3),
                                         testbed.Sut(), interface_names,
                                         /*with_healthz=*/false));
@@ -4011,8 +4014,7 @@ TEST_P(SflowRebootTestFixture, TestSamplingWorksAfterReboot) {
   ASSERT_OK(pins_test::WaitForCondition(
       CheckStateDbPortIndexTableExists, absl::Minutes(2),
       *GetParam().ssh_client, testbed.Sut().ChassisName(),
-      nos_param_.kRedisCliPath, interface_names,
-      nos_param_.kIsSonicDebianLinux));
+      nos_param_.kRedisCliPath, interface_names));
   LOG(INFO) << "Sflow states are converged after reboot.";
   
   if (nos_param_.kIsSonicDebianLinux) {
@@ -4166,8 +4168,7 @@ TEST_P(SflowRebootTestFixture, TestNoSamplesOnDisabledInterfacesAfterReboot) {
   ASSERT_OK(pins_test::WaitForCondition(
       CheckStateDbPortIndexTableExists, absl::Seconds(30),
       *GetParam().ssh_client, testbed.Sut().ChassisName(),
-      nos_param_.kRedisCliPath, traffic_interfaces,
-      nos_param_.kIsSonicDebianLinux));
+      nos_param_.kRedisCliPath, traffic_interfaces));
 
   const int num_packets = 10000;
   std::string sflow_result;
@@ -4244,8 +4245,7 @@ TEST_P(SflowRebootTestFixture, TestNoSamplesOnDisabledInterfacesAfterReboot) {
   ASSERT_OK(pins_test::WaitForCondition(
       CheckStateDbPortIndexTableExists, absl::Minutes(2),
       *GetParam().ssh_client, testbed.Sut().ChassisName(),
-      nos_param_.kRedisCliPath, traffic_interfaces,
-      nos_param_.kIsSonicDebianLinux));
+      nos_param_.kRedisCliPath, traffic_interfaces));
   LOG(INFO) << "Sflow states are converged after reboot.";
    
   if (nos_param_.kIsSonicDebianLinux) {
