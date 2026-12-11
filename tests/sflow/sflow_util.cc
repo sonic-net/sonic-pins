@@ -601,7 +601,7 @@ absl::Status CheckStateDbPortIndexTableExists(
           device_name,
           /*command=*/
               is_sonic
-              ? "sonic-db-cli -s STATE_DB keys PORT_INDEX_TABLE*"
+              ? "sonic-db-cli -s STATE_DB keys 'PORT_INDEX_TABLE*'"
               : redis_cli_path + "redis-cli -n 6 keys PORT_INDEX_TABLE*",
           /*timeout=*/absl::Seconds(5)));
   LOG(INFO) << "ssh_result: " << ssh_result;

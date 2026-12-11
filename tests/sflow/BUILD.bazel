@@ -13,6 +13,7 @@
 # limitations under the License.
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 package(
     default_visibility = ["//visibility:public"],
@@ -111,6 +112,20 @@ cc_library(
         "@com_google_absl//absl/types:span",
         "@com_googlesource_code_re2//:re2",
         "@nlohmann_json//:json",
+    ],
+)
+
+cc_test(
+    name = "sflow_port_index_test",
+    srcs = ["sflow_port_index_test.cc"],
+    copts = ["-std=c++20"],
+    deps = [
+        ":sflow_util",
+        "//thinkit:mock_ssh_client",
+        "@com_google_absl//absl/time",
+        "@com_google_googletest//:gtest",
+        "@com_google_googletest//:gtest_main",
+        "@com_google_gutil//gutil:status_matchers",
     ],
 )
 
