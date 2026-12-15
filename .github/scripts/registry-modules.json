@@ -1,0 +1,17 @@
+{
+  "sonic-pins": {
+    "repository": "sonic-net/sonic-pins",
+    "branch": "main",
+    "workflow": ".github/workflows/ci.yml",
+    "adapter": "reviewed",
+    "architectures": [
+      "amd64"
+    ],
+    "legacy_repository": "securely1g/sonic-pins",
+    "mode": "native",
+    "patches": [
+      "0001-module-version.patch"
+    ],
+    "overlay": []
+  }
+}
